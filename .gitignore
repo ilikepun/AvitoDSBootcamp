@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+*.py[cod]
+*.csv
+*.npz
+*.pt
+*.cbm
+*.safetensors
+catboost_info/
+Данные_для_кандидатов/
+.env
