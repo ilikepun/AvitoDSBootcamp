@@ -1,5 +1,3 @@
-"""Классификатор на символьных n-граммах до и после кандидата и соседних реплик."""
-
 import re
 
 import numpy as np
@@ -8,7 +6,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
-from features import NOISE, feature_matrix
+from price.features import NOISE, feature_matrix
 
 
 def textviews(data):
@@ -25,26 +23,28 @@ def textviews(data):
 
 
 def train_linear(train, val, splits):
-    ft = feature_matrix(train)
-    zt = feature_matrix(val)
+    ft = np.log1p(feature_matrix(train))
+    zt = np.log1p(feature_matrix(val))
     texts = np.array(list(textviews(train)))
-    texts2 = np.array(list(textviews(val)))
+    other_texts = np.array(list(textviews(val)))
     oof = np.zeros(len(ft))
     pred = np.zeros(len(zt))
     for k, (fit, valid) in enumerate(splits):
         a, b = np.isin(train.owner, fit), np.isin(train.owner, valid)
-        sc = StandardScaler().fit(np.log1p(ft[a]))
-        y1 = [sc.transform(np.log1p(ft[a])) * 0.06]
-        y2 = [sc.transform(np.log1p(ft[b])) * 0.06]
-        y3 = [sc.transform(np.log1p(zt)) * 0.06]
+        sc = StandardScaler().fit(ft[a])
+        train_blocks = [sc.transform(ft[a]) * 0.06]
+        valid_blocks = [sc.transform(ft[b]) * 0.06]
+        test_blocks = [sc.transform(zt) * 0.06]
         for ix, w in enumerate([1.0, 0.72, 0.72]):
-            tf = TfidfVectorizer(analyzer="char", ngram_range=(3, 5), min_df=6, sublinear_tf=True)
-            y1.append(tf.fit_transform(texts[a, ix]) * w)
-            y2.append(tf.transform(texts[b, ix]) * w)
-            y3.append(tf.transform(texts2[:, ix]) * w)
+            tf = TfidfVectorizer(
+                analyzer="char", ngram_range=(3, 5), min_df=6, sublinear_tf=True
+            )
+            train_blocks.append(tf.fit_transform(texts[a, ix]) * w)
+            valid_blocks.append(tf.transform(texts[b, ix]) * w)
+            test_blocks.append(tf.transform(other_texts[:, ix]) * w)
         model = LogisticRegression(C=5, max_iter=300, tol=0.0002)
-        model.fit(hstack(y1), train.labels[a])
-        oof[b] = model.predict_proba(hstack(y2))[:, 1]
-        pred += model.predict_proba(hstack(y3))[:, 1] / len(splits)
+        model.fit(hstack(train_blocks), train.labels[a])
+        oof[b] = model.predict_proba(hstack(valid_blocks))[:, 1]
+        pred += model.predict_proba(hstack(test_blocks))[:, 1] / len(splits)
         print(f"TF-IDF {k + 1}/{len(splits)}", flush=True)
     return oof, pred

@@ -1,5 +1,3 @@
-"""Совместная оценка размеченных фрагментов в окне диалога."""
-
 import math
 import random
 import re
@@ -10,7 +8,7 @@ import torch
 from torch import nn
 from transformers import BertModel, BertTokenizerFast, get_linear_schedule_with_warmup
 
-from features import feature_matrix
+from price.features import feature_matrix
 
 MODEL = "cointegrated/rubert-tiny2"
 REVISION = "e8ed3b0c8bbf4fb6984c3de043bf7d2f4e5969ae"
@@ -28,7 +26,9 @@ def marked_text(chat, spans):
     messages = [m["text"].replace("[MASK]", " ") for m in chat.messages]
     for s in reversed(spans):
         t = messages[s.message]
-        messages[s.message] = t[: s.start] + " [MASK] " + t[s.start : s.end] + " " + t[s.end :]
+        messages[s.message] = (
+            t[: s.start] + " [MASK] " + t[s.start : s.end] + " " + t[s.end :]
+        )
     parts = []
     for m, text in zip(chat.messages, messages):
         role = "продавец" if m["side"] else "покупатель"
@@ -43,7 +43,10 @@ class Encoded:
         self.features = torch.tensor(feature_matrix(dataset), device=DEVICE)
         self.labels = torch.tensor(dataset.labels, device=DEVICE)
         self.samples = []
-        docs = [marked_text(c, sp) if sp else "" for c, sp in zip(dataset.chats, dataset.spans)]
+        docs = [
+            marked_text(c, sp) if sp else ""
+            for c, sp in zip(dataset.chats, dataset.spans)
+        ]
         tokens = tokenizer(docs, add_special_tokens=False, verbose=False)["input_ids"]
         prefix = {
             name: [tokenizer.cls_token_id]
@@ -74,7 +77,9 @@ class Encoded:
 
     def batches(self, indices, batch_size=64):
         wanted = set(indices)
-        samples = sorted((s for s in self.samples if s[0] in wanted), key=lambda s: len(s[1]))
+        samples = sorted(
+            (s for s in self.samples if s[0] in wanted), key=lambda s: len(s[1])
+        )
         batches = []
         for i in range(0, len(samples), batch_size):
             group = samples[i : i + batch_size]
@@ -87,7 +92,10 @@ class Encoded:
                 positions.extend(pos)
                 refs.extend(ref)
             batches.append(
-                tuple(torch.as_tensor(x, device=DEVICE) for x in (ids, rows, positions, refs))
+                tuple(
+                    torch.as_tensor(x, device=DEVICE)
+                    for x in (ids, rows, positions, refs)
+                )
             )
         return batches
 
@@ -138,19 +146,9 @@ def train_encoder(
     verbose=False,
 ):
     if base == MODEL:
-        from huggingface_hub import snapshot_download
+        from price.resources import resolve_model
 
-        base = snapshot_download(
-            MODEL,
-            revision=REVISION,
-            allow_patterns=[
-                "config.json",
-                "model.safetensors",
-                "vocab.txt",
-                "tokenizer*.json",
-                "special_tokens_map.json",
-            ],
-        )
+        base = resolve_model(None)
     torch.set_num_threads(4)
     tokenizer = BertTokenizerFast.from_pretrained(base)
     x = Encoded(train, tokenizer, max_len)
@@ -164,9 +162,13 @@ def train_encoder(
         model = PriceModel(base, x.features.size(1), use_features).to(DEVICE)
         opt = torch.optim.AdamW(
             [
-                {"params": [p for p in model.bert.parameters() if p.requires_grad], "lr": 8e-5},
                 {
-                    "params": list(model.head.parameters()) + list(model.norm.parameters()),
+                    "params": [p for p in model.bert.parameters() if p.requires_grad],
+                    "lr": 8e-5,
+                },
+                {
+                    "params": list(model.head.parameters())
+                    + list(model.norm.parameters()),
                     "lr": 1e-3,
                 },
             ],
@@ -177,7 +179,10 @@ def train_encoder(
         steps = len(batches) * epochs
         schedule = get_linear_schedule_with_warmup(opt, int(steps * 0.08), steps)
         scaler = torch.amp.GradScaler(DEVICE, enabled=DEVICE == "cuda")
-        print(f"ruBERT {k + 1}/{len(splits)}, {DEVICE}, {len(batches)} batches", flush=True)
+        print(
+            f"ruBERT {k + 1}/{len(splits)}, {DEVICE}, {len(batches)} batches",
+            flush=True,
+        )
         for epoch in range(epochs):
             t0 = perf_counter()
             model.train()
@@ -198,7 +203,7 @@ def train_encoder(
             oof[epoch] += predict(model, x, held_out)
             pred[epoch] += predict(model, z, test_batches) / len(splits)
             if verbose:
-                from common import VERTICALS, metrics
+                from price.common import VERTICALS, metrics
 
                 answers = train.decode(oof[epoch], dict.fromkeys(VERTICALS, 0.45))
                 m = metrics([train.chats[i] for i in valid], answers[valid])

@@ -1,4 +1,4 @@
-"""Обучение, оценка и создание файла для Stepik."""
+"""Первая версия ансамбля. Для финальной модели используйте solve_v9.py."""
 
 import argparse
 import json
@@ -6,21 +6,17 @@ from pathlib import Path
 
 import numpy as np
 
-from baseline import baseline
-from boost import train_boost
-from candidates import Dataset
-from common import (
+from price.baseline import baseline
+from price.common import (
     DEFAULT_DATA,
     VERTICALS,
     bootstrap_interval,
-    folds,
-    load,
     metrics,
     report,
 )
-from linear import train_linear
-from neural import MODEL, train_encoder
-from submission import write_submission
+from price.neural import MODEL
+from price.submission import write_submission
+from price.training import fit_base, make_pair
 
 THRESHOLDS = {"Goods": 0.45, "Transport": 0.45, "Realty": 0.45, "Services": 0.30}
 
@@ -35,16 +31,27 @@ def evaluate(train, valid, splits, boost, neural, linear):
     for title, dataset, col in [("OOF", train, 0), ("val", valid, 1)]:
         report(f"{title} baseline", dataset.chats, [baseline(c) for c in dataset.chats])
         for n, p in zip((100, 250, 500), boost[col], strict=True):
-            report(f"{title} CatBoost {n}", dataset.chats, dataset.decode(p, common_cut))
+            report(
+                f"{title} CatBoost {n}", dataset.chats, dataset.decode(p, common_cut)
+            )
         for n, p in enumerate(neural[col], 1):
             report(f"{title} ruBERT {n}", dataset.chats, dataset.decode(p, common_cut))
-        report(f"{title} TF-IDF", dataset.chats, dataset.decode(linear[col], THRESHOLDS))
+        report(
+            f"{title} TF-IDF", dataset.chats, dataset.decode(linear[col], THRESHOLDS)
+        )
         for name, probs in [
             ("CatBoost", boost[col][-1]),
             ("ruBERT", neural[col][-2:].mean(axis=0)),
-            ("CatBoost + ruBERT", 0.4 * boost[col][-1] + 0.6 * neural[col][-2:].mean(axis=0)),
+            (
+                "CatBoost + ruBERT",
+                0.4 * boost[col][-1] + 0.6 * neural[col][-2:].mean(axis=0),
+            ),
         ]:
-            report(f"{title} {name} по порогам", dataset.chats, dataset.decode(probs, THRESHOLDS))
+            report(
+                f"{title} {name} по порогам",
+                dataset.chats,
+                dataset.decode(probs, THRESHOLDS),
+            )
         p = dataset.decode(blend(boost[col], neural[col], linear[col]), THRESHOLDS)
         report(f"{title} ensemble", dataset.chats, p)
         if col == 0:
@@ -72,35 +79,24 @@ def main():
     parser.add_argument(
         "--validate", action="store_true", help="Оценка на train и val без записи CSV"
     )
-    parser.add_argument("--scores", type=Path, help="Сохранить вероятности кандидатов в .npz")
+    parser.add_argument(
+        "--scores", type=Path, help="Сохранить вероятности кандидатов в .npz"
+    )
     args = parser.parse_args()
-    train = load(args.data, "train")
-    val = load(args.data, "val")
-    if args.validate:
-        other = Dataset(val)
-    else:
-        train += val
-        other = Dataset(load(args.data, "test"))
-    train = Dataset(train)
-    splits = folds(train.chats)
-    boost = train_boost(train, other, splits)
-    neural = train_encoder(train, other, splits, base=args.model, verbose=True)
-    linear = train_linear(train, other, splits)
+    train, other, splits = make_pair(args.data, final=not args.validate)
+    scores = fit_base(train, other, splits, args.model)
     if args.scores:
-        np.savez(
-            args.scores,
-            cb_oof=boost[0],
-            cb=boost[1],
-            bert_oof=neural[0],
-            bert=neural[1],
-            tfidf_oof=linear[0],
-            tfidf=linear[1],
-        )
+        np.savez(args.scores, **scores)
     if args.validate:
+        boost, neural, linear = [
+            (scores[key + "_oof"], scores[key]) for key in ("cb", "bert", "tfidf")
+        ]
         evaluate(train, other, splits, boost, neural, linear)
     else:
-        predictions = other.decode(blend(boost[1], neural[1], linear[1]), THRESHOLDS)
-        write_submission(args.output, other.chats, predictions)
+        probabilities = blend(scores["cb"], scores["bert"], scores["tfidf"])
+        write_submission(
+            args.output, other.chats, other.decode(probabilities, THRESHOLDS)
+        )
 
 
 if __name__ == "__main__":

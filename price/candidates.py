@@ -6,9 +6,13 @@ from dataclasses import dataclass
 import numpy as np
 
 MONEY = r"(?:рэ|руб(?:л(?:ей|я|ь|и|ях))?|р|rub|доллар(?:а|ов)?|евро|дирхам)\b|[₽$€]"
-MILLION = r"миллион(?:а|ов|у)?|милион(?:а|ов)?|мильон|млн|милл?|мл|лям(?:а|ов|чик)?|лимон|м"
+MILLION = (
+    r"миллион(?:а|ов|у)?|милион(?:а|ов)?|мильон|млн|милл?|мл|лям(?:а|ов|чик)?|лимон|м"
+)
 KILO = r"тысяч(?:и|у|а)?|тыщ[аиу]?|тысч?|тсч|тис|т|кк?|k"
-NUMBER = r"(?:\d{1,4}(?:(?:[ \xa0\u202f.,:]|\. )\d{3}){1,2}(?!\d)|\d+(?:[.,]\d{1,3}(?!\d))?)"
+NUMBER = (
+    r"(?:\d{1,4}(?:(?:[ \xa0\u202f.,:]|\. )\d{3}){1,2}(?!\d)|\d+(?:[.,]\d{1,3}(?!\d))?)"
+)
 WORD = (
     r"один|одну|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|"
     r"(?:один|две|три|четыр|пят|шест|сем|восем|девят)надцать|двадцать|тридцать|сорок|"
@@ -16,7 +20,7 @@ WORD = (
     r"(?:пять|шесть|семь|восемь|девять)сот|полтора|полторы|полмиллиона|"
     r"сотку|десятку|пят[её]рку|полтинник|миллион|лям|тысяч[ауи]|сотен|тыщу|мильон|милион"
 )
-# Вначале пропускаем служебные теги и экранированные символы вида \uD83C.
+
 PATTERN = re.compile(
     rf"<[A-Z_]+(?:-#\d+)?>|\\u[\da-f]{{4}}|"
     rf"(?P<price>(?P<number>{NUMBER}|\b(?:{WORD})\b(?:[ \xa0]+(?:{WORD})\b){{0,4}})"
@@ -68,9 +72,9 @@ def find_candidates(chat):
                 ):
                     end, scale = match.end("number"), ""
                 # Конечная точка является частью двойного сокращения «т.р.».
-                if re.search(r"т\.\s?р$", match[0], re.IGNORECASE) and msg["text"][end:].startswith(
-                    "."
-                ):
+                if re.search(r"т\.\s?р$", match[0], re.IGNORECASE) and msg["text"][
+                    end:
+                ].startswith("."):
                     end += 1
                 # «1 млн 200 тысяч» — одна сумма. Сохраняем обе части.
                 if result and result[-1].message == i:
@@ -87,15 +91,19 @@ def find_candidates(chat):
                         continue
                 result.append(
                     Candidate(
-                        i, start, end, msg["text"][start:end], match["number"], scale, currency
+                        i,
+                        start,
+                        end,
+                        msg["text"][start:end],
+                        match["number"],
+                        scale,
+                        currency,
                     )
                 )
     return result
 
 
 class Dataset:
-    """Один индекс на диалог, второй на возможный фрагмент."""
-
     def __init__(self, chats):
         self.chats = chats
         self.spans = [find_candidates(c) for c in chats]
@@ -104,13 +112,17 @@ class Dataset:
             [s.text == c.target for c, spans in zip(chats, self.spans) for s in spans],
             dtype=np.float32,
         )
-        self.texts = np.array([s.text for spans in self.spans for s in spans], dtype=object)
+        self.texts = np.array(
+            [s.text for spans in self.spans for s in spans], dtype=object
+        )
 
     def decode(self, probabilities, thresholds):
         best = np.full(len(self.chats), -1.0)
         np.maximum.at(best, self.owner, probabilities)
         pred = np.full(len(best), "NONE", dtype=object)
         cutoff = np.array([thresholds[c.vertical] for c in self.chats])
-        keep = (probabilities == best[self.owner]) & (probabilities >= cutoff[self.owner])
+        keep = (probabilities == best[self.owner]) & (
+            probabilities >= cutoff[self.owner]
+        )
         pred[self.owner[keep]] = self.texts[keep]
         return pred

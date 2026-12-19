@@ -1,5 +1,3 @@
-"""Чтение исходных файлов, разбиения по чатам и метрика Stepik."""
-
 import csv
 import json
 from dataclasses import dataclass
@@ -10,7 +8,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 VERTICALS = ("Goods", "Transport", "Realty", "Services")
 NONE = "NONE"
-DEFAULT_DATA = Path(__file__).resolve().parent.parent / "Данные_для_кандидатов"
+DEFAULT_DATA = Path(__file__).resolve().parents[2] / "Данные_для_кандидатов"
 
 
 @dataclass

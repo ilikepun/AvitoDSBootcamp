@@ -1,9 +1,7 @@
-"""Оценка кандидатов бустингом."""
-
 import numpy as np
 from catboost import CatBoostClassifier
 
-from features import feature_matrix
+from price.features import feature_matrix
 
 
 def train_boost(train, test, splits, checkpoints=(100, 250, 500), seed=42):

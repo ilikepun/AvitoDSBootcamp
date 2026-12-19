@@ -12,3 +12,12 @@ __pycache__/
 catboost_info/
 Данные_для_кандидатов/
 .env
+runs/
+experiments/
+private/
+rubert-tiny2/
+*.pkl
+*.jsonl
+*.tmp
+*.log
+*.bin
